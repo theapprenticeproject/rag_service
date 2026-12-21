@@ -69,6 +69,8 @@ class FeedbackService:
         try:
             # Get the feedback request document
             feedback_request = frappe.get_doc("Feedback Request", request_id)
+            feedback = self._attach_audio_feedback(feedback, feedback_request)
+
             # Update document fields using db_set
             feedback_request.db_set("status", "Completed", update_modified=True)
             feedback_request.db_set(
@@ -141,11 +143,11 @@ class FeedbackService:
     def create_text_submission_feedback(self, language: str) -> Dict:
         """Stock reply for text and emoji submissions, which are not graded."""
         messages = {
-            "English": "Send me your completed activity champ! I am waiting to see what you have made",
-            "Hindi": "चैंप, मुझे अपनी पूरी की हुई एक्टिविटी भेजें! मैं यह देखने का इंतज़ार कर रही हूँ कि आपने क्या बनाया है।",
-            "Marathi": "चॅम्प, तुमची पूर्ण केलेली ॲक्टिव्हिटी मला पाठवा! तुम्ही काय बनवले आहे हे पाहण्यासाठी मी वाट पाहत आहे.",
-            "Punjabi": "ਚੈਂਪ, ਮੈਨੂੰ ਆਪਣੀ ਪੂਰੀ ਕੀਤੀ ਐਕਟੀਵਿਟੀ ਭੇਜੋ! ਮੈਂ ਇਹ ਦੇਖਣ ਦੀ ਉਡੀਕ ਕਰ ਰਹੀ ਹਾਂ ਕਿ ਤੁਸੀਂ ਕੀ ਬਣਾਇਆ ਹੈ।",
-            "Kannada": "ಚಾಂಪ್, ನಿಮ್ಮ ಪೂರ್ಣಗೊಳಿಸಿದ ಚಟುವಟಿಕೆಯನ್ನು ನನಗೆ ಕಳುಹಿಸಿ! ನೀವು ಏನು ಮಾಡಿದ್ದೀರಿ ಎಂದು ನೋಡಲು ನಾನು ಕಾಯುತ್ತಿದ್ದೇನೆ.",
+            "English": "Send me your completed activity! I am waiting to see what you have made",
+            "Hindi": "मुझे अपनी पूरी की हुई एक्टिविटी भेजें! मैं यह देखने का इंतज़ार कर रही हूँ कि आपने क्या बनाया है।",
+            "Marathi": "तुमची पूर्ण केलेली ॲक्टिव्हिटी मला पाठवा! तुम्ही काय बनवले आहे हे पाहण्यासाठी मी वाट पाहत आहे.",
+            "Punjabi": "ਮੈਨੂੰ ਆਪਣੀ ਪੂਰੀ ਕੀਤੀ ਐਕਟੀਵਿਟੀ ਭੇਜੋ! ਮੈਂ ਇਹ ਦੇਖਣ ਦੀ ਉਡੀਕ ਕਰ ਰਹੀ ਹਾਂ ਕਿ ਤੁਸੀਂ ਕੀ ਬਣਾਇਆ ਹੈ।",
+            "Kannada": "ನಿಮ್ಮ ಪೂರ್ಣಗೊಳಿಸಿದ ಚಟುವಟಿಕೆಯನ್ನು ನನಗೆ ಕಳುಹಿಸಿ! ನೀವು ಏನು ಮಾಡಿದ್ದೀರಿ ಎಂದು ನೋಡಲು ನಾನು ಕಾಯುತ್ತಿದ್ದೇನೆ.",
         }
         return {
             "overall_feedback": messages["English"],
@@ -211,6 +213,14 @@ class FeedbackService:
         else:
             feedback = "Hi Champ, I found you have sent work that closely matches existing content. Please submit your own original work. I'm excited to see your unique creation!"
         # respond with structured feedback
+        stock_audio_file = {
+            "peer": "invalid_submission_peer_plagiarism",
+            "peer_collusion": "invalid_submission_peer_plagiarism",
+            "self": "invalid_submission_self_plagiarism",
+            "self_cross_assignment": "invalid_submission_self_plagiarism",
+            "self_late_resubmission": "invalid_submission_self_plagiarism",
+            "reference": "invalid_submission_reference_plagiarism",
+        }.get(plagiarism_source, "invalid_submission_peer_plagiarism")
         response = {
             "overall_feedback": feedback,
             "overall_feedback_translated": feedback,
@@ -232,7 +242,7 @@ class FeedbackService:
                                         "observation": "N/A - Submission flagged for similarity."
                                     }],
             "plagiarism_output": {
-                "stock_audio_file": "invalid_submission_ai",
+                "stock_audio_file": stock_audio_file,
                 "is_plagiarized": True,
                 "is_ai_generated": False,
                 "match_type": match_type,
@@ -310,6 +320,68 @@ class FeedbackService:
         
     #     return fallback
 
+    def _resolve_translation_language(self, feedback: Dict, feedback_request) -> str:
+        language = (
+            feedback.get("translation_language")
+            or getattr(feedback_request, "language", None)
+            or "English"
+        )
+        return "Hindi" if language == "Hinglish" else language
+
+    def _attach_audio_feedback(self, feedback: Dict, feedback_request) -> Dict:
+        """Populate stock or synthesized feedback_audio_url on the outgoing feedback dict."""
+        from rag_service.audio.audio_creation import generate_feedback_audio
+        from rag_service.audio.audio_helpers import get_tts_settings
+        from rag_service.audio.stock_feedback import (
+            determine_stock_message_type,
+            get_stock_feedback_entry,
+        )
+
+        if not isinstance(feedback, dict):
+            return feedback
+
+        translation_language = self._resolve_translation_language(feedback, feedback_request)
+        feedback["translation_language"] = translation_language
+
+        if feedback.get("feedback_audio_url"):
+            return feedback
+
+        stock_message_type = determine_stock_message_type(feedback)
+        if stock_message_type:
+            stock_entry = get_stock_feedback_entry(stock_message_type, translation_language)
+            if stock_entry.get("audio_feedback_url"):
+                if stock_entry.get("translated_feedback"):
+                    feedback["overall_feedback_translated"] = stock_entry["translated_feedback"]
+                feedback["feedback_audio_url"] = stock_entry["audio_feedback_url"]
+                feedback["stock_audio_message_type"] = stock_message_type
+                return feedback
+
+        text_to_speak = (
+            feedback.get("overall_feedback_translated")
+            or feedback.get("overall_feedback")
+            or ""
+        ).strip()
+        if not text_to_speak:
+            return feedback
+
+        tts_settings = get_tts_settings()
+        if not getattr(tts_settings, "enabled", 0):
+            return feedback
+
+        submission_id = getattr(feedback_request, "submission_id", None) or feedback_request.name
+        try:
+            feedback["feedback_audio_url"] = generate_feedback_audio(
+                text=text_to_speak,
+                language_name=translation_language,
+                submission_id=submission_id,
+            )
+        except Exception as exc:
+            frappe.log_error(
+                f"TTS audio generation failed for submission {submission_id}: {exc}",
+                "Feedback Audio Generation Error",
+            )
+        return feedback
+
     def fail_request(self, request_id: str, error: str, **fields) -> None:
         """Mark a Feedback Request Failed and tell TAP LMS, so the submission doesn't wait forever."""
         frappe.db.set_value(
@@ -319,6 +391,9 @@ class FeedbackService:
         frappe.db.commit()
         fr = frappe.get_doc("Feedback Request", request_id)
         try:
+            error_feedback = self._attach_audio_feedback(
+                self.create_error_feedback(str(error)), fr
+            )
             self.queue_manager.send_feedback_to_tap({
                 "submission_id": fr.submission_id,
                 "student_id": fr.student_id,
@@ -326,7 +401,7 @@ class FeedbackService:
                 "source": fr.source,
                 "eval_type": fr.eval_type,
                 "status": "Failed",
-                "feedback": self.create_error_feedback(str(error)),
+                "feedback": error_feedback,
                 "generated_at": datetime.now().isoformat(),
             })
         except Exception as e:

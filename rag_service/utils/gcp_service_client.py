@@ -103,3 +103,34 @@ class GCPServiceClient:
             return bucket, unquote(object_name)
 
         raise ValueError(f"Unsupported GCS media URL format: {media_url}")
+
+    def upload_file(
+        self,
+        local_path: str,
+        bucket_name: str,
+        object_name: str,
+        make_public: bool = True,
+        content_type: Optional[str] = None,
+    ) -> str:
+        """Upload a local file to GCS and return its public URL."""
+        if not os.path.exists(local_path):
+            raise FileNotFoundError(f"Local file not found: {local_path}")
+        if not bucket_name:
+            raise ValueError("bucket_name is required for GCS upload")
+
+        normalized_object = object_name.lstrip("/")
+        bucket = self.client.bucket(bucket_name)
+        blob = bucket.blob(normalized_object)
+        if content_type:
+            blob.content_type = content_type
+        blob.upload_from_filename(local_path)
+
+        if make_public:
+            try:
+                blob.make_public()
+            except Exception as exc:
+                frappe.logger().warning(
+                    f"Could not set object ACL public on {normalized_object}: {exc}"
+                )
+
+        return blob.public_url or f"https://storage.googleapis.com/{bucket_name}/{normalized_object}"

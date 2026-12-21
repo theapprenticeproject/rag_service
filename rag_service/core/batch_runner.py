@@ -148,14 +148,23 @@ async def _deliver_flagged(fs, fr_name: str, message: Dict) -> bool:
     """Plagiarised / AI-generated rows don't need grading — deliver the canned
     feedback immediately (same as the real-time path) and skip Kaapi. Returns True
     if this row was handled here."""
+    language = (
+        message.get("language")
+        or frappe.db.get_value("Feedback Request", fr_name, "language")
+        or "English"
+    )
+    translation_language = "Hindi" if language == "Hinglish" else language
+
     if message.get("is_ai_generated"):
         feedback = fs._create_ai_generated_feedback(message)
+        feedback["translation_language"] = translation_language
         await fs.process_feedback(
             fr_name, feedback, "N/A", "Feedback Template for AI Generated Submission"
         )
         return True
     if message.get("is_plagiarized"):
         feedback = fs._create_plagiarism_feedback(message)
+        feedback["translation_language"] = translation_language
         await fs.process_feedback(
             fr_name, feedback, "N/A", "Feedback Template for Plagiarized Submission"
         )
