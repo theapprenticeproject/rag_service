@@ -6,3 +6,5 @@ requests
 numpy
 opencv-python
 together
+elevenlabs
+google-cloud-storage

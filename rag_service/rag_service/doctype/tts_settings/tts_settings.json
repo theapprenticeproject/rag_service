@@ -1,0 +1,78 @@
+{
+ "actions": [],
+ "allow_rename": 1,
+ "creation": "2026-12-21 11:30:00.000000",
+ "default_view": "List",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "enabled",
+  "provider",
+  "fallback_provider",
+  "gcs_bucket_name",
+  "gcs_object_prefix"
+ ],
+ "fields": [
+  {
+   "default": "1",
+   "description": "Master switch for dynamic audio feedback generation.",
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Enable TTS"
+  },
+  {
+   "default": "Gnani",
+   "description": "Primary TTS Provider record used to generate feedback audio.",
+   "fieldname": "provider",
+   "fieldtype": "Link",
+   "label": "Active TTS Provider",
+   "options": "TTS Provider"
+  },
+  {
+   "default": "ElevenLabs",
+   "description": "Fallback TTS Provider record used if the primary provider fails.",
+   "fieldname": "fallback_provider",
+   "fieldtype": "Link",
+   "label": "Fallback TTS Provider",
+   "options": "TTS Provider"
+  },
+  {
+   "description": "GCS bucket used to upload generated feedback audio files (uses GCS Settings credentials).",
+   "fieldname": "gcs_bucket_name",
+   "fieldtype": "Data",
+   "label": "GCS Bucket Name"
+  },
+  {
+   "default": "audio_feedback",
+   "description": "Optional folder prefix in the GCS bucket for generated feedback audio files.",
+   "fieldname": "gcs_object_prefix",
+   "fieldtype": "Data",
+   "label": "GCS Object Prefix"
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-12-21 11:30:00.000000",
+ "modified_by": "Administrator",
+ "module": "Rag Service",
+ "name": "TTS Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}
